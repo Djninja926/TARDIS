@@ -61,6 +61,12 @@ if [ ! -d cachelib/external/zstd/.git ]; then
   git clone -q https://github.com/facebook/zstd cachelib/external/zstd
 fi
 
+echo "### 4b. runtime TARDIS parameters (perthread_params.patch: TARDIS_LR, TARDIS_CTX_SPEED,"
+echo "###     TARDIS_THRESHOLD, TARDIS_EMB_ENTRIES env overrides in mybench/cache.cpp)"
+if grep -q TARDIS_LR mybench/cache.cpp; then echo "already patched"
+elif git apply "$ROOT/scripts-repo/cachelib/scripts/perthread_params.patch"; then echo "patched mybench/cache.cpp"
+else echo "ERROR: perthread_params.patch did not apply"; exit 1; fi
+
 echo "### 5. turbo boost off (steady throughput; needs root)"
 cd mybench
 bash turboboost.sh disable || echo "WARN: could not disable turbo"
@@ -69,7 +75,9 @@ echo "### 6. build CacheLib + mybench (30-60 min). build.sh wipes _build/ every 
 bash build.sh 2>&1 | tee /tmp/build.log | tail -2
 n=$(grep -c FAILED /tmp/build.log)
 echo "FAILED lines: $n (must be 0; otherwise the binaries below are stale)"
+missing=0
 for b in lru s3fifo lruforgive s3fifoforgive; do
-  [ -x "_build/$b" ] && echo "  OK       $b" || echo "  MISSING  $b"
+  if [ -x "_build/$b" ]; then echo "  OK       $b"; else echo "  MISSING  $b"; missing=1; fi
 done
+[ "$n" -eq 0 ] && [ "$missing" -eq 0 ] || { echo "ERROR: build incomplete (see /tmp/build.log)"; exit 1; }
 echo "next: bash $ROOT/scripts-repo/cachelib/scripts/get_traces.sh cache-t-00 msr_proj_0 cluster53 msr_prxy_1"

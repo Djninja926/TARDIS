@@ -1,0 +1,80 @@
+diff --git a/mybench/cache.cpp b/mybench/cache.cpp
+index e41ac89..f081f36 100644
+--- a/mybench/cache.cpp
++++ b/mybench/cache.cpp
+@@ -13,10 +13,34 @@
+ #include "cachelib/common/Time.h"
+ 
+ #include <chrono>
++#include <cstdlib>
+ 
+ #include "request.h"
+ #include "cache.h"
+ 
++#if defined(USE_LRUFORGIVE) || defined(USE_S3FIFOFORGIVE)
++// TARDIS parameters for the forgive policies. Defaults are the MMConfig
++// defaults (lr 0.2, ctx speed 0.001, threshold 0.4) and a sketch table of
++// 5x the items a cache of this size holds at 34 KB per object (the Wikipedia
++// text average). Each can be overridden from the environment, so a sweep can
++// run tuned parameters without a rebuild:
++//   TARDIS_LR  TARDIS_CTX_SPEED  TARDIS_THRESHOLD  TARDIS_EMB_ENTRIES (-1 = unlimited)
++template <typename MMConfigT>
++static void tardis_params(MMConfigT &mm, int64_t cache_size_in_mb, const char *tag) {
++  constexpr int64_t kAvgObjSize = 34000;
++  int64_t est_cache_items = (cache_size_in_mb * 1024LL * 1024LL) / kAvgObjSize;
++  mm.maxEmbeddingEntries = 5 * est_cache_items;
++  if (const char *e = std::getenv("TARDIS_EMB_ENTRIES")) mm.maxEmbeddingEntries = std::atoll(e);
++  if (const char *e = std::getenv("TARDIS_LR")) mm.learningRate = std::atof(e);
++  if (const char *e = std::getenv("TARDIS_CTX_SPEED")) mm.contextSpeed = std::atof(e);
++  if (const char *e = std::getenv("TARDIS_THRESHOLD")) mm.forgiveThreshold = std::atof(e);
++  fprintf(stderr,
++          "[%s] cache_mb=%ld lr=%g ctx_speed=%g threshold=%g maxEmbeddingEntries=%ld\n",
++          tag, (long)cache_size_in_mb, mm.learningRate, mm.contextSpeed,
++          mm.forgiveThreshold, (long)mm.maxEmbeddingEntries);
++}
++#endif
++
+ 
+ static void print_config(Cache::Config &config) {
+   printf(
+@@ -57,37 +81,14 @@ void mycache_init(int64_t cache_size_in_mb, unsigned int hashpower,
+                                 {}, mm_config);
+ #elif defined(USE_LRUFORGIVE)
+   Cache::MMConfig mm_config;
+-  // MCACHE mode: bound the embedding store at 5x estimated cache item count.
+-  // Average object size 34KB is the TARDIS paper Table 5 number for the
+-  // Wikipedia text CDN workload. Adjust constant if running other workloads.
+-  constexpr int64_t kAvgObjSize = 34000;
+-  int64_t est_cache_items =
+-      (cache_size_in_mb * 1024LL * 1024LL) / kAvgObjSize;
+-  mm_config.maxEmbeddingEntries = 5 * est_cache_items;
+-  fprintf(stderr,
+-          "[LRUFORGIVE] cache_mb=%ld, est_cache_items=%ld, "
+-          "maxEmbeddingEntries=%ld (MCACHE 5x)\n",
+-          (long)cache_size_in_mb,
+-          (long)est_cache_items,
+-          (long)mm_config.maxEmbeddingEntries);
++  tardis_params(mm_config, cache_size_in_mb, "LRUFORGIVE");
+   *pool_p = (*cache_p)->addPool("default",
+                                 (*cache_p)->getCacheMemoryStats().ramCacheSize,
+                                 {}, mm_config);
+ #elif defined(USE_S3FIFOFORGIVE)
+   Cache::MMConfig mm_config;
+-  // MCACHE mode: bound the embedding store at 5x estimated cache item count,
+-  // identical to USE_LRUFORGIVE so the two forgiveness policies are compared
+-  // on the same embedding-store budget.
+-  constexpr int64_t kAvgObjSize = 34000;
+-  int64_t est_cache_items =
+-      (cache_size_in_mb * 1024LL * 1024LL) / kAvgObjSize;
+-  mm_config.maxEmbeddingEntries = 5 * est_cache_items;
+-  fprintf(stderr,
+-          "[S3FIFOFORGIVE] cache_mb=%ld, est_cache_items=%ld, "
+-          "maxEmbeddingEntries=%ld (MCACHE 5x)\n",
+-          (long)cache_size_in_mb,
+-          (long)est_cache_items,
+-          (long)mm_config.maxEmbeddingEntries);
++  // same parameters and sketch-table budget as USE_LRUFORGIVE
++  tardis_params(mm_config, cache_size_in_mb, "S3FIFOFORGIVE");
+   *pool_p = (*cache_p)->addPool("default",
+                                 (*cache_p)->getCacheMemoryStats().ramCacheSize,
+                                 {}, mm_config);

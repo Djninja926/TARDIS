@@ -26,6 +26,10 @@ node (/mydata/tardis/shards|results/NAME.*, /mydata/trace_work_NAME, tmux run_NA
   --env NAME=VALUE   worker setting (repeatable), see node_worker.sh, e.g.
                      --env SIZES=0.01  --env PARAMS_FILE=/mydata/tardis/ship/tuned_params.json
   --ship FILE        copy a local file to /mydata/tardis/ship/ on every node first
+  --setup-script P   --setup runs this script instead (path inside the repo),
+                     e.g. cachelib/scripts/node_setup.sh for the CacheLib build
+  --worker P         --launch runs this worker instead (path inside the repo),
+                     e.g. cachelib/scripts/all_traces_worker.sh for the CacheLib sweep
 
 nodes.yaml:
   username: YOUR_CLOUDLAB_USER
@@ -41,7 +45,8 @@ import yaml
 import paramiko
 
 REMOTE_TARDIS = "/mydata/tardis"
-SCRIPTS_DIR   = f"{REMOTE_TARDIS}/scripts-repo/libcachesim/scripts"
+REPO_DIR      = f"{REMOTE_TARDIS}/scripts-repo"
+SCRIPTS_DIR   = f"{REPO_DIR}/libcachesim/scripts"
 SETUP         = f"{SCRIPTS_DIR}/node_setup.sh"
 WORKER        = f"{SCRIPTS_DIR}/node_worker.sh"
 SHIP_DIR      = f"{REMOTE_TARDIS}/ship"
@@ -130,6 +135,9 @@ def connect(host, user, key_path):
     if key_path:
         kw["key_filename"] = os.path.expanduser(key_path)
     c.connect(host, **kw)
+    # keepalives: the CacheLib setup builds for up to an hour without output,
+    # and an idle SSH session can be dropped by the network in the meantime
+    c.get_transport().set_keepalive(30)
     return c
 
 
@@ -191,7 +199,7 @@ def do_launch(node, cfg, shard_path, p, tune, envs, ships):
         env += envs                                  # user --env last: it wins
         inner = ("env " + " ".join(shlex.quote(e) for e in env) +
                  f" bash {WORKER}{' --tune' if tune else ''} {p['shard']} {p['out']} > {p['log']} 2>&1")
-        launch = (f"tmux kill-session -t {p['tmux']} 2>/dev/null; "
+        launch = (f"tmux kill-session -t ={p['tmux']} 2>/dev/null; "
                   f"tmux new-session -d -s {p['tmux']} {shlex.quote(inner)}")
         rc, _, _ = run(c, launch)
         print(f"[{host}] LAUNCH {'OK' if rc == 0 else 'FAILED'}")
@@ -206,7 +214,7 @@ def do_status(node, cfg, p):
     try:
         rc, out, _ = run(c,
             f"echo -n 'rows='; wc -l < {p['out']} 2>/dev/null || echo 0; "
-            f"echo -n 'tmux='; tmux has-session -t {p['tmux']} 2>/dev/null && echo RUNNING || echo DONE; "
+            f"echo -n 'tmux='; tmux has-session -t ={p['tmux']} 2>/dev/null && echo RUNNING || echo DONE; "
             f"echo -n 'disk_free='; df -h --output=avail /mydata 2>/dev/null | tail -1; "
             f"tail -1 {p['log']} 2>/dev/null",
             quiet=True)
@@ -279,7 +287,15 @@ def main():
     ap.add_argument("--plan", help="--launch: tuning plan dir from tune.py plan")
     ap.add_argument("--env", action="append", default=[], metavar="NAME=VALUE")
     ap.add_argument("--ship", action="append", default=[], metavar="FILE")
+    ap.add_argument("--setup-script", metavar="PATH", help="setup script inside the repo")
+    ap.add_argument("--worker", metavar="PATH", help="worker script inside the repo")
     args = ap.parse_args()
+
+    global SETUP, WORKER
+    if args.setup_script:
+        SETUP = f"{REPO_DIR}/{args.setup_script.replace(chr(92), '/')}"
+    if args.worker:
+        WORKER = f"{REPO_DIR}/{args.worker.replace(chr(92), '/')}"
 
     for e in args.env:
         if "=" not in e or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", e.split("=", 1)[0]):

@@ -37,6 +37,14 @@ from collections import defaultdict
 
 from common import BASELINE, GROUPS, PAPER, POLICIES, group_of, read_list
 
+# CacheLib sweeps (cachelib/scripts/all_traces_worker.sh) write the same columns
+# with mybench's policy names; read them as the libCacheSim names so the pairs match.
+CACHELIB_POLICY = {"lruforgive": "lruforgiveembcache", "s3fifoforgive": "s3fifoforgive-embcache"}
+
+
+def pol_of(r):
+    return CACHELIB_POLICY.get(r["policy"], r["policy"])
+
 # (forgive policy, baseline, label). Each forgive policy is compared only with
 # its own baseline (LRUF vs S3-FIFO was dropped: not a comparison we report).
 PAIRS = [("lruforgiveembcache", "lru", "LRUF"),
@@ -205,7 +213,7 @@ def compare(args, col, only):
                         continue
                     v = fnum(m)
                     if v is not None:
-                        cells[(r["dataset"], r["trace"], r["policy"], r["cache_pct"])] = v
+                        cells[(r["dataset"], r["trace"], pol_of(r), r["cache_pct"])] = v
         rel = {}
         for (ds, tr, pol, pct), fm in cells.items():
             for fp, bp, lab in pairs:
@@ -280,7 +288,7 @@ def main():
       with open(path, encoding="utf-8-sig", newline="") as f:
         rd = csv.DictReader(f)
         fields = fields or rd.fieldnames
-        need = {"dataset", "trace", "policy", "cache_pct", "miss", "byte_miss"}
+        need = {"dataset", "trace", "policy", "cache_pct", col}
         if not need.issubset(rd.fieldnames or []):
             sys.exit(f"ERROR: {path} is not the libCacheSim sweep format "
                      f"(columns: {rd.fieldnames}). Old CacheLib CSVs need "
@@ -293,7 +301,7 @@ def main():
                 continue
             if any(re.search(x, ds) for x in args.exclude):
                 continue
-            k = (ds, tr, r["policy"], r["cache_pct"])
+            k = (ds, tr, pol_of(r), r["cache_pct"])
             if (r["miss"] or "").startswith("NA"):
                 na_rows.append((k, r["miss"]))
                 na_row_of[k] = r
@@ -311,7 +319,7 @@ def main():
     # later produced real results are retry history, not gaps. NA_SMALL is a
     # permanent, deterministic skip and is always reported. Each (cell, reason)
     # counts once even if it appears in several node files.
-    TRANSIENT = {"NA_DISK", "NA_UNZIP", "NA_DLFAIL", "NA_NOWSS", "NA_CONVERT", "NA_FAIL"}
+    TRANSIENT = {"NA_DISK", "NA_UNZIP", "NA_DLFAIL", "NA_NOWSS", "NA_CONVERT", "NA_FAIL", "NA_FOOTPRINT"}
     na = defaultdict(lambda: defaultdict(int))
     superseded = 0
     for k, reason in set(na_rows):
