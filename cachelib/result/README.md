@@ -2,8 +2,8 @@
 
 Results from running LRUForgive and S3FIFOForgive inside Meta's CacheLib (our
 fork of the SOSP'23 S3-FIFO artifact) with the artifact's multithreaded
-benchmark, `mybench`. The lab notebook behind every file is
-[`doc/MultithreadedLRUForgive.md`](../../doc/MultithreadedLRUForgive.md) ("doc" below); the section numbers point into it.
+benchmark, `mybench`. "Doc" below is the lab notebook, MultithreadedLRUForgive.md, which is
+not in this repo; the section numbers point into it.
 
 All runs: CloudLab c220g2 (2 x 10-core Xeon, 160 GB), turbo boost off,
 `numactl --membind=0`. Cache sizes are the total size of one shared cache, in MB.

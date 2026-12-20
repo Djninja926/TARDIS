@@ -5,8 +5,10 @@ Research on TARDIS, a temporal relationship sketch for online systems control, a
 
 ## Start here
 
+`doc/` is local to Apia's laptop: it is in `.gitignore` and never pushed.
+
 1. Read `doc/negative_traces.md`: current state of the top-priority work, results, node runbook, next steps.
-2. Read `doc/TARDIS_for_Prefetching.md` (export of the working Claude Doc; the "Top priority: negative traces"
+2. Read `doc/TARDIS for Prefetching.md` (export of the working Claude Doc; the "Top priority: negative traces"
    section at its top is the same story with full tables).
 3. `doc/MultithreadedLRUForgive.md` and `doc/reproduce.md` are older background.
 
@@ -33,8 +35,9 @@ Prefetching vs Mithril, the S3FIFOForgive redesign and CacheLib results are defe
   Policies live in `libCacheSim/cache/eviction/LRUForgiveEmbCache.cpp` and `S3FIFOForgiveEmbCache.cpp`.
   Cloned on the laptop next to this repo (`LDOS\libCacheSim`); nodes pull it from git.
   ForgiveDiag is in the fork (`diag=1`); `libcachesim/diag/` here is the older Dec 9 version.
-- Experiments run on a single CloudLab node (Clemson c8220, 20 cores) at `/mydata`, reached with VS Code
-  Remote. Build: `/mydata/libCacheSim`, binary `/mydata/libCacheSim/_build/bin/cachesim`. Study dir:
+- Experiments run on CloudLab (8 nodes reserved from Dec 21, 2026), driven by `orchestrate.py`, which clones this
+  repo to `/mydata/tardis/scripts-repo` and builds the fork in `/mydata/cachesim` (binary
+  `/mydata/cachesim/_build/bin/cachesim`). Only pushed changes reach the nodes. Study dir:
   `/mydata/study`. Run long jobs inside tmux.
 - CacheLib is Meta's production caching engine, not a simulator.
 

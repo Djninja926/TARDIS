@@ -39,22 +39,19 @@ tardis/
   cachelib/
     scripts/       CacheLib experiments (6 files, below)
     result/        CacheLib results, with a README per file
-  doc/
-    reproduce.md   step-by-step instructions to rerun the libCacheSim results
-    MultithreadedLRUForgive.md   the lab notebook: every experiment, in date order
   requirements.txt Python packages for the scripts
 ```
 
 ## How to use libCacheSim
 
 The forgive policies live in a fork of libCacheSim:
-[Aryan470/libCacheSim, branch `embeddings`](https://github.com/Aryan470/libCacheSim/tree/embeddings)
+[Djninja926/libCacheSim, branch `embeddings`](https://github.com/Djninja926/libCacheSim/tree/embeddings)
 (`libCacheSim/cache/eviction/LRUForgiveEmbCache.cpp`, `S3FIFOForgiveEmbCache.cpp`).
 
 ### Setup
 
 ```bash
-git clone --branch embeddings https://github.com/Aryan470/libCacheSim.git
+git clone --branch embeddings https://github.com/Djninja926/libCacheSim.git
 cd libCacheSim
 bash scripts/install_dependency.sh
 bash scripts/install_libcachesim.sh      # builds _build/bin/cachesim
@@ -93,6 +90,8 @@ Forgive-policy parameters (`--eviction-params`):
 | `min-access` | 2 | accesses before an object gets a sketch |
 | `max-forgives` | 5 | consecutive forgives allowed per eviction |
 | `max-emb-entries` | -1 (unlimited) | sketch table size in **objects**; we use 5x the number of objects the cache holds |
+| `diag` | 0 (off) | 1 prints how many forgiven objects were needed again; `diag-log=PATH` also writes a per-object CSV |
+| `random-forgive` | -1 (off) | LRUForgive only: forgive with this probability instead of checking similarity (a control experiment) |
 
 `max-emb-entries` also accepts `Nx`, but that multiplies the cache size in
 *bytes*, not objects, so we always pass an explicit object count.
@@ -112,10 +111,20 @@ python orchestrate.py --collect --run default                        # -> result
 python analyze.py results_default/merged_all_nodes.csv               # per-dataset and per-workload results
 ```
 
-Tuning and the tuned rerun use the same commands; the full sequence is in
-[`doc/reproduce.md`](doc/reproduce.md). Section 6 there is the paper-style
-rerun: object sizes ignored (`--env IGNORE_OBJ_SIZE=1`, so cache sizes are a
-percent of unique objects) and one tuning study per workload.
+Tuning and the tuned rerun use the same script. `--env IGNORE_OBJ_SIZE=1` ignores
+object sizes, so cache sizes are a percent of unique objects:
+
+```bash
+python tune.py plan results_default/merged_all_nodes.csv --list ../traces.tsv --outdir tune_plan
+python orchestrate.py --launch --run tune --plan tune_plan --env IGNORE_OBJ_SIZE=1 --env CELL_TIMEOUT=36000
+python orchestrate.py --collect --run tune
+python tune.py params "results_tune/trials_*.jsonl"                  # -> tuned_params.json
+python orchestrate.py --launch --run tuned --list tune_plan/apply_traces.tsv --ship tuned_params.json \
+    --env IGNORE_OBJ_SIZE=1 --env PARAMS_FILE=/mydata/tardis/ship/tuned_params.json
+```
+
+`python tune.py -h` explains how training traces are chosen and what the tuner
+optimizes.
 
 | Script | What it does |
 |---|---|

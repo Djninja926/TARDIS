@@ -33,6 +33,12 @@ several datasets of one workload (Twitter samples, block volumes in several
 subfolders) counts once, as the copy with the most requests (same rule as the
 analysis); the other copies are "variant" and neither train nor test.
 
+SMALL WORKLOADS. With fewer than SMALL usable traces a split says little, so the
+study trains on all of them. Those results are IN-SAMPLE: the setting was chosen
+on the same traces. insample_traces.tsv lists them; report them separately and
+never as held out. For an estimate on an unseen trace, use the "left out" columns
+of `tune.py params`.
+
 NEAR COPIES. Some block workloads hold many near-identical volumes. A held-out
 trace in the same family (common.families) as a training trace is marked
 near_copy; test_far_traces.tsv leaves those out, so held-out results can be
@@ -46,6 +52,7 @@ Plan outputs (tune_plan/):
   test_traces.tsv      held-out traces (judge tuning on these)
   test_far_traces.tsv  held-out traces that are not near copies
   train_traces.tsv     training traces
+  insample_traces.tsv  the training traces of small workloads (tuned on all their traces)
 """
 import argparse, concurrent.futures, csv, glob, json, os, random, subprocess, sys, threading, time
 from collections import defaultdict
@@ -55,9 +62,11 @@ from common import (BASELINE, FORGIVE_RATE_RE, LINE_RE, POLICIES, WSS_RE,
 
 # ---- planning choices
 TRAIN_MAX = 64               # training traces per workload (a third below 192 traces)
-MIN_TRAIN, MIN_TEST = 1, 1   # per study
+SMALL = 8                    # fewer usable traces than this: train on all of them
+MIN_TRAIN = 1                # per study
 SEED = 1
 PCT = "1,Tencent Block=10,Alibaba Block=10"     # cache size (%) to tune at: default, then exceptions
+TRIALS = "125,Meta KV=60,Tencent Photo=40"      # settings tried per study (these two have billions of requests)
 
 # ---- search: name -> (--eviction-params key, low, high, log scale). Integer bounds = integer search.
 SPACE = {
@@ -83,6 +92,13 @@ def score(per, max_loss=MAX_LOSS):
     return sum(per) / len(per) if min(per) >= -max_loss else min(per)
 
 
+def with_exceptions(text):
+    """'1,Tencent Block=10' -> a function of the workload: '10' for Tencent Block, else '1'."""
+    default, *rest = text.split(",")
+    table = dict(e.rsplit("=", 1) for e in rest)
+    return (lambda wl: table.get(wl, default)), set(table)
+
+
 # ============================================================================ plan
 
 def plan(args):
@@ -91,8 +107,8 @@ def plan(args):
     if not set(policies) <= set(POLICIES):
         sys.exit(f"--policies must be from {', '.join(POLICIES)}")
     only = {w.strip() for w in args.workloads.split(",")} if args.workloads else None
-    default_pct, *exceptions = args.pct.split(",")
-    pct_of = dict(e.rsplit("=", 1) for e in exceptions)
+    pct_of, named = with_exceptions(args.pct)
+    trials_of, named_trials = with_exceptions(args.trials)
     ok = set()                 # (ds, trace, policy, cache_pct) with a real forgive result
     requests, stats = {}, {}
     for path in args.csv:
@@ -127,17 +143,17 @@ def plan(args):
     fam = families({(wl, f"{ds}/{n}"): stats[(ds, n)]
                     for wl, tr in by_wl.items() for n, (ds, _) in tr.items() if (ds, n) in stats})
 
-    unknown = ((only or set()) | set(pct_of)) - set(by_wl)
+    unknown = ((only or set()) | named | named_trials) - set(by_wl)
     if unknown:
         sys.exit(f"unknown workloads {sorted(unknown)}; choose from {sorted(by_wl)}")
 
     studies, split_rows = [], []
-    apply_rows, test_rows, far_rows, train_rows = [], [], [], []
+    apply_rows, test_rows, far_rows, train_rows, insample_rows = [], [], [], [], []
     print(f"{'workload':>24} | {'size':>5} | {'traces':>6} {'train':>5} {'test':>5} {'near':>5} | training footprint min / median / max")
 
     for wl in sorted(by_wl, key=lambda w: -len(by_wl[w])):
         traces = sorted(by_wl[wl].items())
-        pct = pct_of.get(wl, default_pct)
+        pct = pct_of(wl)
         fam_of = {n: fam.get((wl, f"{ds}/{n}"), f"{wl}#solo:{ds}/{n}") for n, (ds, _) in traces}
 
         def footprint(n):
@@ -154,8 +170,9 @@ def plan(args):
             write_untuned("not in --workloads")
             continue
         pool = [n for n, (ds, _) in traces if all((ds, n, p, pct) in ok for p in policies)]
-        k = min(TRAIN_MAX, round(len(pool) / 3))
-        if k < MIN_TRAIN or len(pool) - k < MIN_TEST:
+        small = len(pool) < SMALL
+        k = len(pool) if small else min(TRAIN_MAX, round(len(pool) / 3))
+        if k < MIN_TRAIN:
             write_untuned(f"{len(pool)} traces with results at {pct}%")
             continue
         pool.sort(key=lambda n: (footprint(n), n))
@@ -169,7 +186,7 @@ def plan(args):
             studies.append({
                 "id": f"{wl}|{pct}|{p}", "dataset": wl, "datasets": sorted(datasets[wl]),
                 "pct": pct, "frac": float(pct) / 100.0,
-                "policy": p, "baseline": BASELINE[p], "trials": args.trials,
+                "policy": p, "baseline": BASELINE[p], "trials": int(trials_of(wl)),
                 "seed": rng.randrange(1 << 30), "n_test": len(pool) - k,
                 "train": [{"name": n, "dataset": by_wl[wl][n][0], "url": by_wl[wl][n][1],
                            "requests": requests.get((by_wl[wl][n][0], n), 0)} for n in sorted(train)],
@@ -179,7 +196,8 @@ def plan(args):
         n_near = sum(near.values())
         fps = sorted(footprint(n) for n in train)
         print(f"{wl:>24} | {pct + '%':>5} | {len(traces):>6} {len(train):>5} {n_test:>5} {n_near:>5} | "
-              + " / ".join(f"{x:,.0f}" for x in (fps[0], fps[len(fps) // 2], fps[-1])))
+              + " / ".join(f"{x:,.0f}" for x in (fps[0], fps[len(fps) // 2], fps[-1]))
+              + ("  (in-sample: tuned on all usable traces)" if small else ""))
         for n, (ds, u) in traces:
             split_rows.append((wl, ds, n, fam_of[n], role[n], "1" if near[n] else ""))
             apply_rows.append((ds, u))
@@ -189,6 +207,8 @@ def plan(args):
                     far_rows.append((ds, u))
             else:
                 train_rows.append((ds, u))
+                if small:
+                    insample_rows.append((ds, u))
         for ds, n, u in variants[wl]:
             split_rows.append((wl, ds, n, "", "variant", ""))
             apply_rows.append((ds, u))
@@ -213,7 +233,7 @@ def plan(args):
                 f.write(json.dumps(s) + "\n")
     for name, rows in (("tune_split.tsv", split_rows), ("apply_traces.tsv", apply_rows),
                        ("test_traces.tsv", test_rows), ("test_far_traces.tsv", far_rows),
-                       ("train_traces.tsv", train_rows)):
+                       ("train_traces.tsv", train_rows), ("insample_traces.tsv", insample_rows)):
         with open(os.path.join(args.outdir, name), "w", encoding="utf-8", newline="\n") as f:
             for r in rows:
                 f.write("\t".join(r) + "\n")
@@ -221,7 +241,8 @@ def plan(args):
     print(f"\n{len(studies)} studies over {args.nodes} nodes; est. cost per node "
           f"(trials x training requests): " + ", ".join(f"{l / 1e9:.1f}G" for l in load))
     print(f"tuned rerun: {len(apply_rows)} traces  |  held-out test: {len(test_rows)} "
-          f"({len(far_rows)} not near copies)  |  train: {len(train_rows)}")
+          f"({len(far_rows)} not near copies)  |  train: {len(train_rows)} "
+          f"({len(insample_rows)} in-sample)")
     print(f"wrote {args.outdir}/")
 
 
@@ -606,7 +627,8 @@ def main():
     p.add_argument("csv", nargs="+", help="sweep results (default parameters)")
     p.add_argument("--list", required=True, help="trace list the sweep ran on")
     p.add_argument("--nodes", type=int, default=8)
-    p.add_argument("--trials", type=int, default=125)
+    p.add_argument("--trials", default=TRIALS,
+                   help=f"settings tried per study, then workload exceptions (default '{TRIALS}')")
     p.add_argument("--outdir", default="tune_plan")
     p.add_argument("--pct", default=PCT, help=f"cache size to tune at, %% of the working set, then "
                    f"workload exceptions (default '{PCT}')")

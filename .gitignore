@@ -7,3 +7,5 @@ sosp23-s3fifo/
 *.stage1
 results/archive/lruforgive.*
 __pycache__/
+# working notes, kept locally
+/doc/
