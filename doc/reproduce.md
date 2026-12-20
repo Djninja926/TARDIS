@@ -70,21 +70,32 @@ together as above. About four days on 8 nodes.
 > The tuning in `result/tuning/` was planned by the earlier version of
 > `tune.py` (in the git history): one study per dataset and size, 100 trials,
 > up to 8 training traces (one per family of near-identical traces), at most
-> 150M requests each. The current `tune.py` plans the paper-style rerun in
-> section 6; the commands are the same.
+> 150M requests each. The object-count tuning (section 6) used a later version,
+> with up to 16 training traces and one study per size. The commands below are
+> for the current `tune.py`, which has not been run on a node yet.
 
 ```bash
 python tune.py plan ../result/default.csv --list ../traces.tsv
 python orchestrate.py --launch --run tune --plan tune_plan
 python orchestrate.py --collect --run tune
-python tune.py params results_tune/merged_all_nodes.csv
+python tune.py params "results_tune/trials_*.jsonl"
 ```
 
 `tune.py plan` prints which workloads get tuned, with how many training and test
-traces, and writes `tune_plan/`. `tune.py params` prints
-every study (default vs best score on its training traces, forgive rates, and a
-"mostly off" flag when the gain came from switching forgiveness off) and writes
-`tuned_params.json`. About 18 hours on 8 nodes.
+traces, and writes `tune_plan/`. It tunes LRUForgive at one cache size per
+workload: 10% for Tencent Block and Alibaba Block, 1% for the rest (`--pct`); `--policies` and `--workloads` change what is tuned. The
+chosen setting is used at every cache size. The search keeps the setting with the
+best mean gain among those where no training trace loses to the baseline.
+
+`tune.py params` prints every study (mean and worst training trace for the default
+and the chosen setting, the forgive rate, and the same when each training trace is
+left out of the choice) and writes `tuned_params.json`. If no setting gains without
+a loss, it writes `threshold=2`, which turns forgiveness off. It picks from the
+logged trials, so other limits need no new simulations:
+
+```bash
+python tune.py params "results_tune/trials_*.jsonl" --ctx-min 1e-4 --out tuned_params_1e-4.json
+```
 
 ## 4. Tuned-parameter run
 
@@ -98,7 +109,7 @@ python analyze.py ../result/default.csv --tuned results_tuned/merged_all_nodes.c
 
 (`^` continues a line in Windows cmd; use `\` on Linux or macOS.)
 Each forgive policy looks up
-`dataset|size|policy` in the parameter file and keeps its defaults if there is no
+`dataset|size|policy` in the parameter file (`*` as the size means every size) and keeps its defaults if there is no
 entry. About two days on 8 nodes. The last command is the held-out comparison.
 
 ## 5. Borrowed parameters for datasets that could not be tuned
@@ -137,13 +148,13 @@ rule counts objects either way). So the tuning can be planned from
 python orchestrate.py --launch --run objdefault --list traces_objects.tsv --weights-from ../result/default.csv ^
     --env IGNORE_OBJ_SIZE=1 --env CELL_TIMEOUT=86400
 
-# tuning: one study per (workload, size, policy), 125 trials, up to 16 training traces
+# tuning: one study per workload, 125 trials, up to 64 training traces
 python tune.py plan ../result/default.csv --list traces_objects.tsv --outdir objtune_plan
 python orchestrate.py --launch --run objtune --plan objtune_plan --env IGNORE_OBJ_SIZE=1 --env CELL_TIMEOUT=21600
 
 python orchestrate.py --collect --run objdefault
 python orchestrate.py --collect --run objtune
-python tune.py params results_objtune/merged_all_nodes.csv --out obj_tuned_params.json
+python tune.py params "results_objtune/trials_*.jsonl" --out obj_tuned_params.json
 
 # tuned parameters on every trace of the tuned workloads
 python orchestrate.py --launch --run objtuned --list objtune_plan/apply_traces.tsv ^
@@ -162,10 +173,10 @@ python analyze.py results_objdefault/merged_all_nodes.csv --tuned results_objtun
 ```
 
 How the split works (`tune.py plan`): per workload (Wiki Upload, Tencent Block,
-...), a random third of the traces train, at most 16; the rest are held out.
-Traces with results at every size are preferred, so one training set serves
-every study of the workload. Workloads with fewer than 2 usable traces are not
-tuned. A held-out trace in the same family as a training trace is a *near
+...), a third of the traces train, at most 64; the rest are held out. Traces with
+a result at the tuned size are sorted by footprint and cut into equal slices, and
+one training trace is drawn at random from each. Workloads with fewer than 2
+usable traces are not tuned. A held-out trace in the same family as a training trace is a *near
 copy*; `test_far_traces.tsv` leaves those out. The tuner reserves each
 simulation's estimated memory from 80% of the node's RAM, so huge training
 traces wait for room instead of running out of memory together.
@@ -173,7 +184,7 @@ traces wait for room instead of running out of memory together.
 Traces that are expected to fail at 10% (sketch table too large or too slow):
 both Tencent Photo traces (about 520M unique objects; the 10% sketch table
 alone is about 135 GB) and Meta KV `202312_kv_traces_all` (8.7B requests).
-They are recorded as `NA_FAIL` and the workload is tuned without that size.
+They are recorded as `NA_FAIL`. At the default 1% both workloads can be tuned.
 
 ## Worker settings (`--env NAME=VALUE`)
 

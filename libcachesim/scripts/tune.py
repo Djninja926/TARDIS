@@ -6,25 +6,29 @@ tune.py - hyperparameter tuning for the forgive policies, in three steps.
       Choose the studies, their training traces and the held-out test traces,
       and split the studies across nodes. Writes tune_plan/.
   orchestrate.py --launch --run tune --plan tune_plan      (runs `tune.py run` on every node)
-  python tune.py params STUDIES.csv                        (your machine)
-      Turn the finished studies into tuned_params.json for the tuned sweep.
+  python tune.py params "results_tune/trials_*.jsonl"      (your machine)
+      Turn the logged trials into tuned_params.json for the tuned sweep.
 
-One STUDY = one (workload, cache size, forgive policy), as in the paper: the
-workloads are common.GROUPS (Wiki Upload, Tencent Block, ...; a dataset outside
-the list is its own workload). Optuna (TPE) searches
-    lr         0.01 - 0.5    (log)
-    ctx-speed  1e-7 - 1e-3   (log)
-    threshold  0.3  - 0.95
-to maximize the mean relative miss-ratio reduction over the policy's own
-baseline on the study's training traces. The defaults (lr=0.2, ctx-speed=0.001,
-threshold=0.4) are always tried first, so the best result is never worse than
-the defaults on the training traces.
+One STUDY = one (workload, forgive policy), tuned at ONE cache size (plan --pct):
+1%, except 10% for Tencent Block and Alibaba Block, whose traces are mostly too
+small to simulate at 1%. The chosen setting is used at every cache size: a live
+system does not know what percentage of the workload its cache holds. Workloads
+are common.GROUPS (a dataset outside the list is its own workload).
 
-TRAINING TRACES. Per workload, a random third of its traces, at most TRAIN_MAX
-(16); the rest are held out. The paper used a third; workloads with 48+ traces
-are capped at 16 so a trial (which replays every training trace) stays
-affordable. Traces with results at every size and policy are preferred, so the
-same training set serves every study of the workload. A trace that appears in
+SEARCH. Optuna (TPE) searches the ranges in SPACE below. The defaults and one
+setting that almost never forgives are always tried first.
+
+OBJECTIVE. No training trace may lose to the policy's own baseline. Example with
+three training traces: A changes by +20, +5, -1 (mean +8) and B by +4, +2, 0
+(mean +2). B wins, because A makes one trace worse. A setting with a loss scores
+its worst loss, so the search still knows which of two losing settings is closer
+to safe; a setting without one scores its mean relative miss-ratio reduction. If
+no setting is safe, forgiveness is turned off (exactly the baseline).
+
+TRAINING TRACES. Per workload, a third of its traces, at most TRAIN_MAX; the rest
+are held out. The candidates are sorted by footprint and cut into as many equal
+slices as there are training traces, and one trace is drawn at random from each,
+so small and large traces are trained on in proportion. A trace that appears in
 several datasets of one workload (Twitter samples, block volumes in several
 subfolders) counts once, as the copy with the most requests (same rule as the
 analysis); the other copies are "variant" and neither train nor test.
@@ -43,41 +47,54 @@ Plan outputs (tune_plan/):
   test_far_traces.tsv  held-out traces that are not near copies
   train_traces.tsv     training traces
 """
-import argparse, concurrent.futures, csv, json, os, random, subprocess, sys, threading, time
+import argparse, concurrent.futures, csv, glob, json, os, random, subprocess, sys, threading, time
 from collections import defaultdict
 
 from common import (BASELINE, FORGIVE_RATE_RE, LINE_RE, POLICIES, WSS_RE,
                     families, group_of, load_trace_stats, needs_conversion, read_list)
 
 # ---- planning choices
-TRAIN_MAX = 16               # training traces per workload (a third below 48 traces)
-MIN_TRAIN, MIN_TEST = 1, 1   # per (size, policy) study
+TRAIN_MAX = 64               # training traces per workload (a third below 192 traces)
+MIN_TRAIN, MIN_TEST = 1, 1   # per study
 SEED = 1
+PCT = "1,Tencent Block=10,Alibaba Block=10"     # cache size (%) to tune at: default, then exceptions
 
-# ---- search
-DEFAULTS = {"lr": 0.2, "ctx_speed": 0.001, "threshold": 0.4}
+# ---- search: name -> (--eviction-params key, low, high, log scale). Integer bounds = integer search.
+SPACE = {
+    "lr":           ("lr",           0.01, 0.5,  True),
+    "ctx_speed":    ("ctx-speed",    1e-7, 1e-2, True),    # the default 1e-3 used to be the ceiling
+    "threshold":    ("threshold",    0.3,  0.95, False),
+    "max_forgives": ("max-forgives", 1,    10,   False),   # objects one eviction may skip over
+    "min_access":   ("min-access",   2,    8,    False),   # requests before an object can be forgiven
+}
+DEFAULTS = {"lr": 0.2, "ctx_speed": 0.001, "threshold": 0.4, "max_forgives": 5, "min_access": 2}
+NEAR_OFF = {"lr": 0.2, "ctx_speed": 1e-2, "threshold": 0.95, "max_forgives": 1, "min_access": 8}
+OFF = "threshold=2"          # similarity is at most 1: never forgives, exactly the baseline
+MAX_LOSS = 0.0               # largest loss (%) allowed on any training trace
 COLUMNS = ["study_id", "dataset", "datasets", "cache_pct", "policy", "baseline", "n_train",
-           "n_trials", "n_complete", "default_value", "best_value", "gain_pp_of_rel",
+           "n_trials", "n_complete", "default_mean", "default_worst", "best_mean", "best_worst",
            "best_params", "default_forgive_rate", "best_forgive_rate", "train_traces",
            "status", "seconds"]
 
-# ---- params
-OFF_RATIO = 0.2              # best forgive rate below this x default: "mostly off"
 
-
-def pct_order(p):
-    try:
-        return -float(p)
-    except ValueError:
-        return 0.0
+def score(per, max_loss=MAX_LOSS):
+    """Objective for one setting: per = change (%) on each training trace. Any
+    setting within max_loss beats any setting that is not."""
+    return sum(per) / len(per) if min(per) >= -max_loss else min(per)
 
 
 # ============================================================================ plan
 
 def plan(args):
     rng = random.Random(SEED)
-    ok = set()                 # (ds, trace, pct, policy) with a real forgive result
-    requests, stats, pcts = {}, {}, set()
+    policies = args.policies.split(",")
+    if not set(policies) <= set(POLICIES):
+        sys.exit(f"--policies must be from {', '.join(POLICIES)}")
+    only = {w.strip() for w in args.workloads.split(",")} if args.workloads else None
+    default_pct, *exceptions = args.pct.split(",")
+    pct_of = dict(e.rsplit("=", 1) for e in exceptions)
+    ok = set()                 # (ds, trace, policy, cache_pct) with a real forgive result
+    requests, stats = {}, {}
     for path in args.csv:
         stats.update(load_trace_stats(path))
         with open(path, encoding="utf-8-sig", newline="") as f:
@@ -90,10 +107,8 @@ def plan(args):
                     requests[key] = int(r["requests"])
                 except (TypeError, ValueError):
                     pass
-                if r["policy"] in POLICIES:
-                    ok.add((r["dataset"], r["trace"], r["cache_pct"], r["policy"]))
-                    pcts.add(r["cache_pct"])
-    pcts = sorted(pcts, key=pct_order)
+                if r["policy"] in policies:
+                    ok.add((r["dataset"], r["trace"], r["policy"], r["cache_pct"]))
 
     # workload -> trace name -> (dataset, url): one copy per name (most requests)
     by_wl, variants, datasets = defaultdict(dict), defaultdict(list), defaultdict(set)
@@ -112,60 +127,59 @@ def plan(args):
     fam = families({(wl, f"{ds}/{n}"): stats[(ds, n)]
                     for wl, tr in by_wl.items() for n, (ds, _) in tr.items() if (ds, n) in stats})
 
+    unknown = ((only or set()) | set(pct_of)) - set(by_wl)
+    if unknown:
+        sys.exit(f"unknown workloads {sorted(unknown)}; choose from {sorted(by_wl)}")
+
     studies, split_rows = [], []
     apply_rows, test_rows, far_rows, train_rows = [], [], [], []
-    print(f"{'workload':>24} | {'traces':>6} {'train':>5} {'test':>5} {'near':>5} | studies (size:policy)")
+    print(f"{'workload':>24} | {'size':>5} | {'traces':>6} {'train':>5} {'test':>5} {'near':>5} | training footprint min / median / max")
 
     for wl in sorted(by_wl, key=lambda w: -len(by_wl[w])):
         traces = sorted(by_wl[wl].items())
+        pct = pct_of.get(wl, default_pct)
         fam_of = {n: fam.get((wl, f"{ds}/{n}"), f"{wl}#solo:{ds}/{n}") for n, (ds, _) in traces}
 
-        def elig(n):
-            ds = by_wl[wl][n][0]
-            return sum(1 for c in pcts for p in POLICIES if (ds, n, c, p) in ok)
+        def footprint(n):
+            return stats.get((by_wl[wl][n][0], n), {}).get("footprint", 0)
 
         def write_untuned(why):
             for n, (ds, _) in traces:
                 split_rows.append((wl, ds, n, fam_of[n], "untuned", ""))
             for ds, n, _ in variants[wl]:
                 split_rows.append((wl, ds, n, "", "untuned", ""))
-            print(f"{wl:>24} | {len(traces):>6} {'-':>5} {'-':>5} {'-':>5} | not tuned ({why})")
+            print(f"{wl:>24} | {'-':>5} | {len(traces):>6} {'-':>5} {'-':>5} {'-':>5} | not tuned ({why})")
 
-        pool = [n for n, _ in traces if elig(n) > 0]
+        if only and wl not in only:
+            write_untuned("not in --workloads")
+            continue
+        pool = [n for n, (ds, _) in traces if all((ds, n, p, pct) in ok for p in policies)]
         k = min(TRAIN_MAX, round(len(pool) / 3))
         if k < MIN_TRAIN or len(pool) - k < MIN_TEST:
-            write_untuned(f"{len(pool)} traces with results")
+            write_untuned(f"{len(pool)} traces with results at {pct}%")
             continue
-        rng.shuffle(pool)
-        pool.sort(key=lambda n: -elig(n))     # stable: random among the most eligible
-        train = set(pool[:k])
+        pool.sort(key=lambda n: (footprint(n), n))
+        cuts = [i * len(pool) // k for i in range(k + 1)]
+        train = {rng.choice(pool[a:b]) for a, b in zip(cuts, cuts[1:])}     # one per footprint slice
         train_fams = {fam_of[n] for n in train}
         role = {n: "train" if n in train else "test" for n, _ in traces}
         near = {n: role[n] == "test" and fam_of[n] in train_fams for n, _ in traces}
 
-        made = []
-        for c in pcts:
-            for p in POLICIES:
-                tr = [n for n in sorted(train) if (by_wl[wl][n][0], n, c, p) in ok]
-                te = [n for n, (ds, _) in traces if role[n] == "test" and (ds, n, c, p) in ok]
-                if len(tr) < MIN_TRAIN or len(te) < MIN_TEST:
-                    continue
-                studies.append({
-                    "id": f"{wl}|{c}|{p}", "dataset": wl, "datasets": sorted(datasets[wl]),
-                    "pct": c, "frac": float(c) / 100.0,
-                    "policy": p, "baseline": BASELINE[p], "trials": args.trials,
-                    "seed": rng.randrange(1 << 30), "n_test": len(te),
-                    "train": [{"name": n, "dataset": by_wl[wl][n][0], "url": by_wl[wl][n][1],
-                               "requests": requests.get((by_wl[wl][n][0], n), 0)} for n in tr],
-                })
-                made.append(f"{c}:{'LRUF' if p.startswith('lru') else 'S3FF'}")
-        if not made:
-            write_untuned(f"no size with {MIN_TRAIN}+ train and {MIN_TEST}+ test results")
-            continue
+        for p in policies:
+            studies.append({
+                "id": f"{wl}|{pct}|{p}", "dataset": wl, "datasets": sorted(datasets[wl]),
+                "pct": pct, "frac": float(pct) / 100.0,
+                "policy": p, "baseline": BASELINE[p], "trials": args.trials,
+                "seed": rng.randrange(1 << 30), "n_test": len(pool) - k,
+                "train": [{"name": n, "dataset": by_wl[wl][n][0], "url": by_wl[wl][n][1],
+                           "requests": requests.get((by_wl[wl][n][0], n), 0)} for n in sorted(train)],
+            })
 
         n_test = sum(1 for v in role.values() if v == "test")
         n_near = sum(near.values())
-        print(f"{wl:>24} | {len(traces):>6} {len(train):>5} {n_test:>5} {n_near:>5} | {' '.join(made)}")
+        fps = sorted(footprint(n) for n in train)
+        print(f"{wl:>24} | {pct + '%':>5} | {len(traces):>6} {len(train):>5} {n_test:>5} {n_near:>5} | "
+              + " / ".join(f"{x:,.0f}" for x in (fps[0], fps[len(fps) // 2], fps[-1])))
         for n, (ds, u) in traces:
             split_rows.append((wl, ds, n, fam_of[n], role[n], "1" if near[n] else ""))
             apply_rows.append((ds, u))
@@ -180,7 +194,7 @@ def plan(args):
             apply_rows.append((ds, u))
 
     if not studies:
-        sys.exit("no studies could be planned (have the sweeps for these sizes finished?)")
+        sys.exit("no studies could be planned (does the CSV have results at --pct?)")
 
     # balance studies across nodes by estimated cost (longest first)
     for s in studies:
@@ -217,8 +231,8 @@ def log(msg):
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-def params_str(p, sep=","):
-    return f"lr={p['lr']:.6g}{sep}ctx-speed={p['ctx_speed']:.6g}{sep}threshold={p['threshold']:.6g}"
+def params_str(p):
+    return ",".join(f"{SPACE[k][0]}={p[k]:.6g}" for k in SPACE)
 
 
 # MEMORY. A trial runs up to TUNE_PAR_TRIALS x TUNE_PAR_TRACES simulations at
@@ -355,7 +369,7 @@ def run_study(st, runner, cache_dir, base_cache, cfg, trials_log):
     datasets = ";".join(st.get("datasets") or [st["dataset"]])
     row = {"study_id": st["id"], "dataset": st["dataset"], "datasets": datasets, "cache_pct": st["pct"],
            "policy": algo, "baseline": base, "n_trials": 0, "n_complete": 0,
-           "default_value": "", "best_value": "", "gain_pp_of_rel": "", "best_params": "",
+           "default_mean": "", "default_worst": "", "best_mean": "", "best_worst": "", "best_params": "",
            "default_forgive_rate": "", "best_forgive_rate": "", "status": "", "seconds": ""}
 
     # training traces: download + baseline (+ working set) once each
@@ -405,23 +419,24 @@ def run_study(st, runner, cache_dir, base_cache, cfg, trials_log):
             per.append((t["base"] - miss) / t["base"] * 100 if t["base"] > 0 else 0.0)
             if fr is not None:
                 rates.append(fr)
-        return sum(per) / len(per), per, (sum(rates) / len(rates) if rates else None)
+        return per, (sum(rates) / len(rates) if rates else None)
 
     import optuna
 
     def objective(trial):
-        p = {"lr": trial.suggest_float("lr", 0.01, 0.5, log=True),
-             "ctx_speed": trial.suggest_float("ctx_speed", 1e-7, 1e-3, log=True),
-             "threshold": trial.suggest_float("threshold", 0.3, 0.95)}
-        val, per, fr = evaluate(p)
+        p = {k: (trial.suggest_int(k, lo, hi) if isinstance(lo, int)
+                 else trial.suggest_float(k, lo, hi, log=lg))
+             for k, (_, lo, hi, lg) in SPACE.items()}
+        per, fr = evaluate(p)
         trial.set_user_attr("per_trace", per)
         trial.set_user_attr("forgive_rate", fr)
-        return val
+        return score(per)
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     study = optuna.create_study(direction="maximize",
                                 sampler=optuna.samplers.TPESampler(seed=st.get("seed", 1)))
     study.enqueue_trial(DEFAULTS)
+    study.enqueue_trial(NEAR_OFF)
     study.optimize(objective, n_trials=st["trials"], n_jobs=cfg["par_trials"],
                    catch=(RuntimeError, subprocess.TimeoutExpired))
     pool.shutdown(wait=True)
@@ -430,7 +445,8 @@ def run_study(st, runner, cache_dir, base_cache, cfg, trials_log):
     row["n_trials"], row["n_complete"] = len(study.trials), len(complete)
     with open(trials_log, "a", encoding="utf-8") as f:
         for t in study.trials:
-            f.write(json.dumps({"study_id": st["id"], "number": t.number, "state": t.state.name,
+            f.write(json.dumps({"study_id": st["id"], "datasets": datasets.split(";"), "policy": algo,
+                                "train": [x["name"] for x in train], "number": t.number, "state": t.state.name,
                                 "params": t.params, "value": t.value,
                                 "forgive_rate": t.user_attrs.get("forgive_rate"),
                                 "per_trace": t.user_attrs.get("per_trace")}) + "\n")
@@ -439,22 +455,18 @@ def run_study(st, runner, cache_dir, base_cache, cfg, trials_log):
         row["seconds"] = f"{time.time() - t0:.0f}"
         return row
 
-    def is_default(t):
-        return all(abs(t.params.get(k, -1) - v) <= 1e-9 * max(1, abs(v)) for k, v in DEFAULTS.items())
-    dflt = next((t for t in complete if is_default(t)), None)
+    dflt = next((t for t in complete if t.params == DEFAULTS), None)
     best = study.best_trial
-    rate = lambda t: "" if t.user_attrs.get("forgive_rate") is None else f"{t.user_attrs['forgive_rate']:.4f}"
-    row["best_value"] = f"{best.value:.6f}"
-    row["best_params"] = params_str(best.params, sep=";")
-    row["best_forgive_rate"] = rate(best)
-    if dflt is not None:
-        row["default_value"] = f"{dflt.value:.6f}"
-        row["gain_pp_of_rel"] = f"{best.value - dflt.value:.6f}"
-        row["default_forgive_rate"] = rate(dflt)
-    row["status"] = "OK" if dflt is not None else "OK_NO_DEFAULT_TRIAL"
+    for name, t in (("default", dflt), ("best", best)):
+        if t is not None:
+            per, fr = t.user_attrs["per_trace"], t.user_attrs["forgive_rate"]
+            row[f"{name}_mean"], row[f"{name}_worst"] = f"{sum(per) / len(per):.6f}", f"{min(per):.6f}"
+            row[f"{name}_forgive_rate"] = "" if fr is None else f"{fr:.4f}"
+    row["best_params"] = params_str(best.params).replace(",", ";")
+    row["status"] = "OK" if float(row["best_worst"]) >= -MAX_LOSS else "NO_SAFE_TRIAL"
     row["seconds"] = f"{time.time() - t0:.0f}"
-    log(f"[{st['id']}] default {row['default_value'] or '?'}  best {row['best_value']}  "
-        f"({row['best_params']})  {row['seconds']}s")
+    log(f"[{st['id']}] {row['status']}: default mean {row['default_mean'] or '?'} worst {row['default_worst'] or '?'}, "
+        f"best mean {row['best_mean']} worst {row['best_worst']} ({row['best_params']})  {row['seconds']}s")
     return row
 
 
@@ -521,55 +533,66 @@ def run(args):
 
 # ============================================================================ params
 
+def choose(trials, max_loss, skip=None):
+    """The trial with the highest mean among those within max_loss on every trace,
+    or None (forgiveness off) if none of them gains anything. skip: leave this
+    training trace out of the choice."""
+    best, best_score = None, 0.0
+    for t in trials:
+        per = [x for i, x in enumerate(t["per_trace"]) if i != skip]
+        if min(per) >= -max_loss and score(per, max_loss) > best_score:
+            best, best_score = t, score(per, max_loss)
+    return best
+
+
 def params(args):
-    """Tuned parameters per study, and a readable summary. A study keeps the
-    defaults (no entry) if it did not finish OK or the best trial did not beat
-    the defaults on its training traces. "mostly off" flags studies whose best
-    trial forgives far less often than the defaults did: the gain there comes
-    from switching forgiveness off, and should be reported that way."""
-    def num(x):
-        try:
-            return float(x)
-        except (TypeError, ValueError):
-            return None
+    """One setting per (workload, policy), chosen from the logged trials, and a
+    readable summary. --ctx-min, --ctx-max and --max-loss choose again under other
+    limits without simulating anything. "left out" chooses without one training
+    trace and scores that trace, for each in turn: a preview of held-out traces.
+    A wider range always looks at least as good on the training mean, so compare
+    ranges on the left-out columns."""
+    studies = defaultdict(list)
+    files = sorted(f for a in args.trials for f in glob.glob(a))
+    if not files:
+        sys.exit(f"no files match {args.trials}")
+    for path in files:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                t = json.loads(line)
+                if "datasets" not in t:
+                    sys.exit(f"{path} is from an older tune.py (no dataset names); see the git history")
+                if t["state"] == "COMPLETE" and args.ctx_min <= t["params"]["ctx_speed"] <= args.ctx_max:
+                    studies[t["study_id"]].append(t)
 
-    rows = {}
-    for path in args.csv:
-        with open(path, encoding="utf-8-sig", newline="") as fh:
-            for r in csv.DictReader(fh):
-                if r.get("study_id") and r["study_id"] != "study_id":
-                    rows[r["study_id"]] = r
-
-    table, kept_default = {}, 0
-    print(f"{'study':>52} | {'n':>2} {'default':>8} {'best':>8} {'gain':>7} | "
-          f"{'fr dflt':>7} {'fr best':>7} | params")
-    for sid in sorted(rows):
-        r = rows[sid]
-        d, b, g = num(r.get("default_value")), num(r.get("best_value")), num(r.get("gain_pp_of_rel"))
-        fd, fb = num(r.get("default_forgive_rate")), num(r.get("best_forgive_rate"))
-        status = r.get("status", "")
-        note = ""
-        use = status.startswith("OK") and b is not None and r.get("best_params") and (g is None or g > 0)
-        if use:
-            # a workload's parameters apply to every dataset in it
-            for ds in (r.get("datasets") or r["dataset"]).split(";"):
-                table[f"{ds}|{r['cache_pct']}|{r['policy']}"] = r["best_params"].replace(";", ",")
-            if fd is not None and fb is not None and fd > 0 and fb < OFF_RATIO * fd:
-                note = "  <- mostly off"
-        else:
-            kept_default += 1
-            note = (f"  (default kept: {status or 'no result'})" if not status.startswith("OK")
-                    else "  (default kept: no gain)")
-        fmt = lambda x, w: f"{x:>+{w}.3f}" if x is not None else f"{'--':>{w}}"
-        fr = lambda x: f"{x:>6.2f}%" if x is not None else f"{'--':>7}"
-        print(f"{sid:>52} | {r.get('n_train') or '-':>2} {fmt(d, 8)} {fmt(b, 8)} {fmt(g, 7)} | "
-              f"{fr(fd)} {fr(fb)} | {r.get('best_params', '') if use else ''}{note}")
+    table = {}
+    print(f"{'study':>36} | {'train':>5} | {'default':>7} {'worst':>7} | {'chosen':>7} {'worst':>7} {'forgive':>7} | "
+          f"{'left out: mean':>14} {'worst':>7} {'losing':>6} | params")
+    for sid, trials in sorted(studies.items()):
+        n = len(trials[0]["per_trace"])
+        best = choose(trials, args.max_loss)
+        ep = params_str(best["params"]) if best else OFF
+        for ds in trials[0]["datasets"]:        # the setting applies to every dataset and cache size
+            key = f"{ds}|*|{trials[0]['policy']}"
+            if key in table:
+                print(f"note: {ds} is in two workloads; its traces get the setting of {sid}")
+            table[key] = ep
+        mw = lambda per: f"{sum(per) / len(per):>+7.2f} {min(per):>+7.2f}"
+        dflt = next((t for t in trials if t["params"] == DEFAULTS), None)
+        left = ""
+        if n > 1:
+            picks = [choose(trials, args.max_loss, skip=i) for i in range(n)]
+            out = [t["per_trace"][i] if t else 0.0 for i, t in enumerate(picks)]
+            left = f"{sum(out) / n:>+14.2f} {min(out):>+7.2f} {sum(x < 0 for x in out):>6}"
+        fr = best["forgive_rate"] if best else 0.0
+        print(f"{sid:>36} | {n:>5} | {mw(dflt['per_trace']) if dflt else '':>15} | "
+              f"{mw(best['per_trace']) if best else mw([0.0])} {'' if fr is None else f'{fr:.1f}%':>7} | {left:>29} | "
+              f"{ep}{'' if best else '  <- no safe setting gains: forgiveness off'}")
 
     with open(args.out, "w", encoding="utf-8") as fh:
         json.dump(table, fh, indent=1, sort_keys=True)
-    print(f"\n{len(table)} tuned entries (dataset|size|policy) -> {args.out}  "
-          f"({kept_default} studies kept defaults)")
-    print("values are mean relative miss-ratio reduction (%) on TRAINING traces; "
+    print(f"\n{len(table)} entries (dataset|*|policy, used at every cache size) -> {args.out}")
+    print("values are relative miss-ratio reductions (%) on TRAINING traces; "
           "judge tuning on held-out traces with analyze.py --tuned ... --only test_traces.tsv")
 
 
@@ -585,6 +608,10 @@ def main():
     p.add_argument("--nodes", type=int, default=8)
     p.add_argument("--trials", type=int, default=125)
     p.add_argument("--outdir", default="tune_plan")
+    p.add_argument("--pct", default=PCT, help=f"cache size to tune at, %% of the working set, then "
+                   f"workload exceptions (default '{PCT}')")
+    p.add_argument("--policies", default="lruforgiveembcache", help="comma-separated (default LRUForgive only)")
+    p.add_argument("--workloads", help='tune only these, comma-separated, e.g. "Tencent Block,Alibaba Block"')
 
     r = sub.add_parser("run", help="run a shard of studies (on a node; started by node_worker.sh)")
     r.add_argument("--shard", required=True)
@@ -592,9 +619,13 @@ def main():
     r.add_argument("--work", default=os.environ.get("WORK", "/mydata/tune_work"))
     r.add_argument("--cachesim", required=True)
 
-    q = sub.add_parser("params", help="studies CSV -> tuned_params.json")
-    q.add_argument("csv", nargs="+")
+    q = sub.add_parser("params", help="logged trials -> tuned_params.json")
+    q.add_argument("trials", nargs="+", help="trials_*.jsonl files (quoted wildcards work)")
     q.add_argument("--out", default="tuned_params.json")
+    q.add_argument("--ctx-min", type=float, default=0.0, help="ignore trials with a slower context")
+    q.add_argument("--ctx-max", type=float, default=1.0, help="ignore trials with a faster context")
+    q.add_argument("--max-loss", type=float, default=MAX_LOSS,
+                   help="largest loss (%%) allowed on any training trace (default 0)")
 
     args = ap.parse_args()
     {"plan": plan, "run": run, "params": params}[args.cmd](args)

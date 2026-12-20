@@ -2,7 +2,7 @@
 # node_setup.sh - prepare a CloudLab node for the libCacheSim sweep.
 #
 # orchestrate.py --setup clones this repo to /mydata/tardis/scripts-repo and runs
-# this. It builds Aryan's libCacheSim fork (embeddings branch) into
+# this. It builds our libCacheSim fork (embeddings branch) into
 # /mydata/cachesim, checks that both forgive policies are compiled in, builds
 # traceConv (Wikimedia conversion) and installs Optuna (tuning).
 # Traces are not downloaded here; node_worker.sh streams them one at a time.
@@ -10,7 +10,7 @@ set -u
 
 TARDIS=/mydata/tardis
 LCS=/mydata/cachesim
-LCS_REPO=https://github.com/Aryan470/libCacheSim.git
+LCS_REPO=https://github.com/Djninja926/libCacheSim.git
 LCS_BRANCH=embeddings
 
 echo "############ 0. sanity ############"
@@ -34,9 +34,10 @@ fi
 python3 -c "import optuna; print('optuna', optuna.__version__, 'ok')" 2>/dev/null \
   || echo "WARN: optuna not installed (tuning runs will fail; sweeps unaffected)"
 
-echo "############ 1. clone Aryan's libCacheSim fork ($LCS_BRANCH) ############"
+echo "############ 1. clone our libCacheSim fork ($LCS_BRANCH) ############"
 if [ -d "$LCS/.git" ]; then
   cd "$LCS"
+  git remote set-url origin "$LCS_REPO"      # older nodes cloned Aryan470/libCacheSim
   git fetch origin "$LCS_BRANCH" && git checkout "$LCS_BRANCH" && git pull --ff-only origin "$LCS_BRANCH"
 else
   rm -rf "$LCS"
