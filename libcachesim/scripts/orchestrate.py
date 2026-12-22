@@ -67,7 +67,7 @@ def run_paths(run):
 
 
 def partition(list_path, n, weights_from):
-    """Split a trace list into n shard lists of URLs. Datasets stay together;
+    """Split a trace list into n shard lists of "dataset<TAB>url" lines. Datasets stay together;
     a dataset costing more than ~1.3x a node's share is cut into contiguous
     chunks; chunks are packed longest-first onto the least-loaded node.
     Cost = traces x weight, weight = the dataset's median requests per trace
@@ -77,7 +77,7 @@ def partition(list_path, n, weights_from):
         for line in f:
             parts = line.rstrip("\n").split("\t")
             if len(parts) == 2 and parts[0] and not parts[0].startswith("#"):
-                by_ds[parts[0]].append(parts[1])
+                by_ds[parts[0]].append(f"{parts[0]}\t{parts[1]}")   # the worker reads the dataset column
     for ds in by_ds:
         by_ds[ds].sort()
     total = sum(len(u) for u in by_ds.values())

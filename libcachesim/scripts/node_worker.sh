@@ -269,7 +269,8 @@ while IFS= read -r line; do
   # dataset+name is the key: the same volume id appears in several block
   # subfolders, so the bare name is not unique across the mirror
   name=$(trace_name "$url")
-  dataset=$(dataset_of "$url")
+  # the list's dataset column when there is one (S3 URLs do not encode it), else the URL rule
+  if [[ "$line" == *$'\t'* ]]; then dataset="${line%%$'\t'*}"; else dataset=$(dataset_of "$url"); fi
 
   # Done = any row for this trace that is NOT a transient failure. NA_DISK /
   # NA_UNZIP / NA_DLFAIL / NA_NOWSS / NA_CONVERT rows don't count, so rerunning a shard
