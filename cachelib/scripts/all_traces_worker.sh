@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # all_traces_worker.sh LIST OUT.csv - the CacheLib all-traces sweep on one node
-# (results: ../result/all_traces_t1.csv, and the 2026-11 rerun).
+# (results: ../result/all_traces/: all_traces_t1.csv, and the 2026-11 rerun, all_traces_default.csv).
 #
 # LIST is a trace list ("<dataset>\t<url>" or bare URLs, as libcachesim/traces.tsv).
 # orchestrate.py splits a list across the nodes and starts one worker per node

@@ -10,20 +10,25 @@ All runs: CloudLab c220g2 (2 x 10-core Xeon, 160 GB), turbo boost off,
 
 ## Files
 
+- `headline/`: the final thread sweep behind the main claim
+- `all_traces/`: every trace at 1 thread
+- `single_trace/`: experiments on one or a few traces
+
 | File | What it is | Doc | Regenerate with `scripts/run_matrix.sh` |
 |---|---|---|---|
-| `final_sweep_perthread.csv` | **The headline.** Per-thread design (branch `jane-perthread`): LRU and LRUForgive at 1-16 threads, S3-FIFO and S3FIFOForgive at 1 thread; 4 traces x 3 sizes; replicated mode; 3 runs per cell | 38 | `LABEL=perthread bash run_matrix.sh final` |
-| `final_sweep_single-manager.csv` | Same for the single shared manager with the log-structured applier (branch `tardis-implementation`); forgive policies only (baselines are branch-independent) | 38 | `LABEL=single-manager BASELINES=no bash run_matrix.sh final` |
-| `all_traces_t1.csv` | Every CMU-mirror trace (5,652) at 1 thread, default parameters, all four policies at 10% and 0.1% of each trace's footprint in bytes, 3 runs | 40.7 | `scripts/all_traces_worker.sh` on each node |
-| `sizesweep_t1.csv`, `sizesweep_t1.png` | 24 traces over an 8 MB - 8 GB ladder, 1 thread; where the LRUForgive gap peaks (the "operating points") | 16, 18, 20 | `bash run_matrix.sh sizesweep` |
-| `shared_mode.csv` | Shared mode (threads split one trace, cache size fixed), single manager with adaptive backoff, after the harness fixes | 31, 33 | `LABEL=logbackoff bash run_matrix.sh shared` |
-| `s3fifoforgive_sizes.csv` | S3-FIFO vs S3FIFOForgive, 1 thread, 4 traces x 3 sizes, single manager | 34, 38 | `bash run_matrix.sh s3ff` |
-| `s3fifoforgive_t1.csv` | S3-FIFO vs S3FIFOForgive on cache-t-00 at 512 MB, 1 thread, both designs | 36.2, 37 | `TRACES=cache-t-00:512:25 REPS=3 bash run_matrix.sh s3ff` |
-| `subsample_single-manager_t1.csv` | LRUForgive applying only a fraction of accesses, cache-t-00 512 MB, 1 thread; mode 0 = skip the whole access, 1 = skip only the math, 2 = every Nth access | 35.1-35.25 | `bash run_matrix.sh subsample` |
-| `subsample_perthread.csv` | Same, per-thread design, 1-16 threads (mode 0) | 36.1 | `LABEL=perthread THREADS="1 4 8 16" REPS=2 VARIANTS="TARDIS_SAMPLE_MODE=0,TARDIS_SAMPLE_RATE=1.0 TARDIS_SAMPLE_MODE=0,TARDIS_SAMPLE_RATE=0.5 TARDIS_SAMPLE_MODE=0,TARDIS_SAMPLE_RATE=0.25" bash run_matrix.sh subsample` |
-| `bimodality.csv` | 10 runs of LRUForgive at 1 thread on msr_proj_0, cluster53, cache-t-00 (run-to-run spread) | 24 | `bash run_matrix.sh bimodality` |
-| `prxy1_cliff.csv` | msr_prxy_1 at 200-800 MB, across its miss-ratio cliff | 24.4 | `bash run_matrix.sh cliff` |
-| `one_hit_wonders.txt` | One-hit-wonder share of objects and of requests, 21 traces | 19.10, 19.11, 20.2 | `python scripts/trace_stats.py TRACE...` |
+| `headline/final_sweep_perthread.csv` | **The headline.** Per-thread design (branch `jane-perthread`): LRU and LRUForgive at 1-16 threads, S3-FIFO and S3FIFOForgive at 1 thread; 4 traces x 3 sizes; replicated mode; 3 runs per cell | 38 | `LABEL=perthread bash run_matrix.sh final` |
+| `headline/final_sweep_single-manager.csv` | Same for the single shared manager with the log-structured applier (branch `tardis-implementation`); forgive policies only (baselines are branch-independent) | 38 | `LABEL=single-manager BASELINES=no bash run_matrix.sh final` |
+| `all_traces/all_traces_t1.csv` | Every CMU-mirror trace (5,652) at 1 thread, default parameters, all four policies at 10% and 0.1% of each trace's footprint in bytes, 3 runs | 40.7 | `scripts/all_traces_worker.sh` on each node |
+| `all_traces/all_traces_default.csv` | November rerun, **partial** (2,115 of 6,352 traces): 1 thread, default parameters, all four policies at 10%, 1% and 0.1%, 1 run | | |
+| `single_trace/sizesweep_t1.csv`, `.png` | 24 traces over an 8 MB - 8 GB ladder, 1 thread; where the LRUForgive gap peaks (the "operating points") | 16, 18, 20 | `bash run_matrix.sh sizesweep` |
+| `single_trace/shared_mode.csv` | Shared mode (threads split one trace, cache size fixed), single manager with adaptive backoff, after the harness fixes | 31, 33 | `LABEL=logbackoff bash run_matrix.sh shared` |
+| `single_trace/s3fifoforgive_sizes.csv` | S3-FIFO vs S3FIFOForgive, 1 thread, 4 traces x 3 sizes, single manager | 34, 38 | `bash run_matrix.sh s3ff` |
+| `single_trace/s3fifoforgive_t1.csv` | S3-FIFO vs S3FIFOForgive on cache-t-00 at 512 MB, 1 thread, both designs | 36.2, 37 | `TRACES=cache-t-00:512:25 REPS=3 bash run_matrix.sh s3ff` |
+| `single_trace/subsample_single-manager_t1.csv` | LRUForgive applying only a fraction of accesses, cache-t-00 512 MB, 1 thread; mode 0 = skip the whole access, 1 = skip only the math, 2 = every Nth access | 35.1-35.25 | `bash run_matrix.sh subsample` |
+| `single_trace/subsample_perthread.csv` | Same, per-thread design, 1-16 threads (mode 0) | 36.1 | `LABEL=perthread THREADS="1 4 8 16" REPS=2 VARIANTS="TARDIS_SAMPLE_MODE=0,TARDIS_SAMPLE_RATE=1.0 TARDIS_SAMPLE_MODE=0,TARDIS_SAMPLE_RATE=0.5 TARDIS_SAMPLE_MODE=0,TARDIS_SAMPLE_RATE=0.25" bash run_matrix.sh subsample` |
+| `single_trace/bimodality.csv` | 10 runs of LRUForgive at 1 thread on msr_proj_0, cluster53, cache-t-00 (run-to-run spread) | 24 | `bash run_matrix.sh bimodality` |
+| `single_trace/prxy1_cliff.csv` | msr_prxy_1 at 200-800 MB, across its miss-ratio cliff | 24.4 | `bash run_matrix.sh cliff` |
+| `single_trace/one_hit_wonders.txt` | One-hit-wonder share of objects and of requests, 21 traces | 19.10, 19.11, 20.2 | `python scripts/trace_stats.py TRACE...` |
 
 New runs of `run_matrix.sh` write one format:
 `label,trace,policy,mode,size_mb,hp,threads,rep,variant,miss,tp,requests,runtime_s`.
@@ -35,7 +40,7 @@ or size when an experiment had only one. `scripts/analyze.py` reads all of them.
 
 ```bash
 cd cachelib/scripts
-python analyze.py final ../result/final_sweep_perthread.csv ../result/final_sweep_single-manager.csv
+python analyze.py final ../result/headline/final_sweep_perthread.csv ../result/headline/final_sweep_single-manager.csv
 ```
 
 LRUForgive gap over LRU in points at the operating-point size (t=2 left out, see below):
@@ -47,9 +52,9 @@ LRUForgive gap over LRU in points at the operating-point size (t=2 left out, see
 | msr_proj_0, 256 MB | per-thread | 6.22 | 4.13 | 3.87 | 2.85 |
 | | single manager | 6.62 | 2.65 | 1.74 | 0.25 |
 
-Everything else: `python analyze.py cells ../result/FILE.csv` (repetitions and
+Everything else: `python analyze.py cells ../result/single_trace/FILE.csv` (repetitions and
 the gap to the baseline per cell; with a size ladder, the operating point per
-trace) and `python analyze.py alltraces ../result/all_traces_t1.csv --list ../../libcachesim/traces.tsv`
+trace) and `python analyze.py alltraces ../result/all_traces/all_traces_t1.csv --list ../../libcachesim/traces.tsv`
 (per workload).
 
 ## Things to know when reading these numbers
@@ -74,8 +79,8 @@ trace) and `python analyze.py alltraces ../result/all_traces_t1.csv --list ../..
   exit code, so a run that crashed part way was recorded as a (too high) miss
   ratio. This may explain the rare S3FIFOForgive outliers on msr_proj_0 (doc
   38.2) and the single-manager S3FIFOForgive run at 0.7725 in
-  `s3fifoforgive_t1.csv`. The current scripts record such runs as `FAIL_exitN`.
-- **Defaults across all traces** (`all_traces_t1.csv`): LRUForgive +0.93% at
+  `single_trace/s3fifoforgive_t1.csv`. The current scripts record such runs as `FAIL_exitN`.
+- **Defaults across all traces** (`all_traces/all_traces_t1.csv`): LRUForgive +0.93% at
   10% and +1.69% at 0.1% on average; S3FIFOForgive about 0. Twitter averages
   -8.8% at 10% from a few large losses (median 0).
 

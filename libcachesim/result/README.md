@@ -1,8 +1,38 @@
 # libCacheSim results
 
-Everything the libCacheSim sweep produced, merged into one file per experiment.
-Which machine or which run produced a row does not matter: each file holds the
-final result for every (trace, policy, cache size).
+Two sets, which differ in what a cache size means:
+
+| Folder | A 1% cache holds | Status |
+|---|---|---|
+| `by_objects/` | 1% of the trace's unique objects (`--env IGNORE_OBJ_SIZE=1`, every object counts as 1) | **current** |
+| `by_bytes/` | 1% of the trace's working set in bytes | October sweep |
+
+Do not compare numbers across the two. Each file holds the final result for
+every (trace, policy, cache size), whatever machine or run produced it.
+
+## `by_objects/`
+
+| File | What it is |
+|---|---|
+| `default.csv` | Every trace in `../traces_objects.tsv`, four policies, 10%, 1% and 0.1%, **default** parameters |
+| `tuned_nov.csv` | The same with the November tuning (one setting per dataset, policy and cache size; mean gain as the only objective) |
+| `tuned_dec.csv` | LRUForgive and LRU with the December tuning (one setting per workload; no training trace may lose). Tencent and Alibaba Block at 10%, seven other workloads at 1% |
+| `tuning_nov/`, `tuning_dec/` | `studies.csv` one row per study, `trials.jsonl` every trial, `tuned_params.json` the chosen settings, `split.tsv` and the `*_traces.tsv` lists: training, held-out, held-out without near copies, in-sample |
+| `negative_study/` | Traces where forgiving loses: `heldout_gaps.csv` (November, per trace), `results_dec9_sample.csv` (184 sampled cells with forgive counts), `results_random.csv` (the same cells forgiving at random) |
+| `tables/` | November per-workload table on held-out traces |
+
+```bash
+cd libcachesim/scripts
+# December tuning against the defaults, held-out traces only
+python analyze.py ../result/by_objects/default.csv --tuned ../result/by_objects/tuned_dec.csv --only ../result/by_objects/tuning_dec/test_traces.tsv
+# the December settings again, from the logged trials
+python tune.py params ../result/by_objects/tuning_dec/trials.jsonl --out ../runs/check.json
+```
+
+In-sample workloads (`tuning_dec/insample_traces.tsv`) were tuned on all their
+traces, so report them separately from held-out results.
+
+## `by_bytes/`
 
 | File | What it is | Rows |
 |---|---|---|
@@ -16,7 +46,7 @@ final result for every (trace, policy, cache size).
 | `tuning/split.tsv` | Role of every trace in the tuning split (`train`, `test`, `excluded`, `untuned`) | |
 | `tables/` | Per-workload summary tables (CSV and LaTeX), default and tuned | |
 
-## Result CSV columns (`default.csv`, `tuned.csv`, `transfer.csv`)
+## Result CSV columns (both folders)
 
 ```
 node,dataset,trace,policy,cache_name,cache_pct,size_bytes,requests,miss,byte_miss,params
@@ -26,8 +56,8 @@ node,dataset,trace,policy,cache_name,cache_pct,size_bytes,requests,miss,byte_mis
 |---|---|
 | `dataset`, `trace` | dataset (path under the mirror, `/` replaced by `_`; Wikimedia gets a `wikimedia_` prefix) and trace name |
 | `policy` | `lru`, `s3fifo`, `lruforgiveembcache`, `s3fifoforgive-embcache` |
-| `cache_pct` | cache size as a percent of the trace's working set: `10`, `1`, `0.1` |
-| `size_bytes` | the absolute cache size that percent turned into |
+| `cache_pct` | cache size in percent: `10`, `1`, `0.1` (of unique objects or of bytes, by folder) |
+| `size_bytes` | the absolute cache size that percent turned into (objects in `by_objects/`, bytes in `by_bytes/`) |
 | `requests` | requests in the trace (zero-size requests are skipped) |
 | `miss`, `byte_miss` | object and byte miss ratio, or an `NA_*` code (below) |
 | `params` | `default`, or the forgive parameters used, separated by `;` |
@@ -40,32 +70,32 @@ node,dataset,trace,policy,cache_name,cache_pct,size_bytes,requests,miss,byte_mis
 | `NA_FAIL` | the simulation failed twice: out of memory or over the time limit (only the largest Twitter clusters) |
 | `NA_DLFAIL` | the trace could not be downloaded |
 
-## Regenerating the numbers
+## Regenerating the `by_bytes/` numbers
 
 From `libcachesim/scripts/`:
 
 ```bash
 # default parameters: per-dataset rollups and the per-workload table
-python analyze.py ../result/default.csv --list ../traces.tsv --exclude "^twitter$"
+python analyze.py ../result/by_bytes/default.csv --list ../traces.tsv --exclude "^twitter$"
 
 # tuned parameters where available (a later file wins for the same cell)
-python analyze.py ../result/default.csv ../result/tuned.csv --exclude "^twitter$" --table ../result/tables/table_tuned
+python analyze.py ../result/by_bytes/default.csv ../result/by_bytes/tuned.csv --exclude "^twitter$" --table ../result/by_bytes/tables/table_tuned
 
 # tuned vs default on held-out traces only (the honest headline)
-python analyze.py ../result/default.csv --tuned ../result/tuned.csv --only ../result/tuning/test_traces.tsv
+python analyze.py ../result/by_bytes/default.csv --tuned ../result/by_bytes/tuned.csv --only ../result/by_bytes/tuning/test_traces.tsv
 
 # borrowed parameters on Meta KV / Meta CDN / Tencent Photo
-python analyze.py ../result/default.csv --tuned ../result/transfer.csv
+python analyze.py ../result/by_bytes/default.csv --tuned ../result/by_bytes/transfer.csv
 
 # the per-study tuning summary
-python tune.py params ../result/tuning/studies.csv --out check.json
+python tune.py params ../result/by_bytes/tuning/studies.csv --out check.json
 ```
 
 `--exclude "^twitter$"` drops the full-size Twitter clusters so the Twitter row
 uses the sampled copies (`twitter_sample10`), which were run with both default
 and tuned parameters.
 
-## Things to know when reading these numbers
+## Things to know when reading the `by_bytes/` numbers
 
 - **Tuning gains on training traces overstate the real gain.** Quote held-out
   numbers (`analyze.py --tuned ... --only .../test_traces.tsv`).

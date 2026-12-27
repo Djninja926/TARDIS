@@ -1,0 +1,79 @@
+workload,in_paper_table,cache_pct,policy,mean_rel_reduction_pct,n
+Wiki Upload,True,10,LRUForgive,13.6509,15
+Wiki Upload,True,10,S3FIFOForgive,1.1862,15
+Wiki Upload,True,1,LRUForgive,12.1292,15
+Wiki Upload,True,1,S3FIFOForgive,0.5774,15
+Wiki Upload,True,0.1,LRUForgive,4.8611,15
+Wiki Upload,True,0.1,S3FIFOForgive,0.0497,15
+Wiki Text,True,10,LRUForgive,10.4143,15
+Wiki Text,True,10,S3FIFOForgive,0.3233,15
+Wiki Text,True,1,LRUForgive,10.2068,15
+Wiki Text,True,1,S3FIFOForgive,0.8968,15
+Wiki Text,True,0.1,LRUForgive,2.6969,15
+Wiki Text,True,0.1,S3FIFOForgive,0.0712,15
+Meta KV,True,10,LRUForgive,1.7279,3
+Meta KV,True,10,S3FIFOForgive,0.0000,3
+Meta KV,True,1,LRUForgive,4.8269,3
+Meta KV,True,1,S3FIFOForgive,0.1993,3
+Meta KV,True,0.1,LRUForgive,4.9216,3
+Meta KV,True,0.1,S3FIFOForgive,0.4099,3
+Tencent Photo,True,10,LRUForgive,,0
+Tencent Photo,True,10,S3FIFOForgive,,0
+Tencent Photo,True,1,LRUForgive,4.5635,1
+Tencent Photo,True,1,S3FIFOForgive,-0.1513,1
+Tencent Photo,True,0.1,LRUForgive,4.7674,1
+Tencent Photo,True,0.1,S3FIFOForgive,-1.2002,1
+Tencent Block,True,10,LRUForgive,1.8488,4787
+Tencent Block,True,10,S3FIFOForgive,-0.5985,4787
+Tencent Block,True,1,LRUForgive,2.5820,3595
+Tencent Block,True,1,S3FIFOForgive,-0.0145,3595
+Tencent Block,True,0.1,LRUForgive,1.8579,361
+Tencent Block,True,0.1,S3FIFOForgive,0.0923,361
+Meta CDN,True,10,LRUForgive,4.0849,2
+Meta CDN,True,10,S3FIFOForgive,0.7538,2
+Meta CDN,True,1,LRUForgive,2.7062,2
+Meta CDN,True,1,S3FIFOForgive,0.4945,2
+Meta CDN,True,0.1,LRUForgive,1.6815,2
+Meta CDN,True,0.1,S3FIFOForgive,0.1492,2
+Alibaba Block,True,10,LRUForgive,2.5272,932
+Alibaba Block,True,10,S3FIFOForgive,-0.8550,932
+Alibaba Block,True,1,LRUForgive,2.7273,587
+Alibaba Block,True,1,S3FIFOForgive,0.6399,587
+Alibaba Block,True,0.1,LRUForgive,3.0501,221
+Alibaba Block,True,0.1,S3FIFOForgive,0.0535,221
+Twitter,True,10,LRUForgive,-0.1005,38
+Twitter,True,10,S3FIFOForgive,-2.4831,38
+Twitter,True,1,LRUForgive,2.3601,36
+Twitter,True,1,S3FIFOForgive,-0.7514,36
+Twitter,True,0.1,LRUForgive,-6.7413,26
+Twitter,True,0.1,S3FIFOForgive,0.2641,26
+Meta Storage,False,10,LRUForgive,0.0000,3
+Meta Storage,False,10,S3FIFOForgive,0.0000,3
+Meta Storage,False,1,LRUForgive,-0.0140,3
+Meta Storage,False,1,S3FIFOForgive,0.0000,3
+Meta Storage,False,0.1,LRUForgive,0.0000,3
+Meta Storage,False,0.1,S3FIFOForgive,0.0370,3
+MSR,False,10,LRUForgive,5.1892,9
+MSR,False,10,S3FIFOForgive,0.2665,9
+MSR,False,1,LRUForgive,-1.0796,9
+MSR,False,1,S3FIFOForgive,-10.4506,9
+MSR,False,0.1,LRUForgive,0.1165,4
+MSR,False,0.1,S3FIFOForgive,-0.2101,4
+CloudPhysics,False,10,LRUForgive,3.6400,90
+CloudPhysics,False,10,S3FIFOForgive,-1.6838,90
+CloudPhysics,False,1,LRUForgive,0.5996,88
+CloudPhysics,False,1,S3FIFOForgive,-0.6124,88
+CloudPhysics,False,0.1,LRUForgive,0.4556,48
+CloudPhysics,False,0.1,S3FIFOForgive,0.1146,48
+FIU,False,10,LRUForgive,6.3037,7
+FIU,False,10,S3FIFOForgive,-6.5035,7
+FIU,False,1,LRUForgive,0.3472,4
+FIU,False,1,S3FIFOForgive,-0.6502,4
+FIU,False,0.1,LRUForgive,,0
+FIU,False,0.1,S3FIFOForgive,,0
+SYSTOR,False,10,LRUForgive,13.8787,4
+SYSTOR,False,10,S3FIFOForgive,3.5607,4
+SYSTOR,False,1,LRUForgive,4.0774,4
+SYSTOR,False,1,S3FIFOForgive,0.9186,4
+SYSTOR,False,0.1,LRUForgive,0.7290,4
+SYSTOR,False,0.1,S3FIFOForgive,0.1643,4

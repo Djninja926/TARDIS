@@ -34,11 +34,14 @@ production traces) and Meta's CacheLib (single node, multithreaded).
 tardis/
   libcachesim/
     scripts/       the trace-sweep pipeline (7 files, below)
-    result/        all libCacheSim results (default, tuned, borrowed parameters)
+    result/        all libCacheSim results: by_objects/ (current) and by_bytes/ (October)
     traces.tsv     the exact trace list the sweep ran on
+    traces_objects.tsv  the same without full-size and 1% Twitter, for runs that ignore object sizes
+    s3_urls.tsv    copies of the CMU traces on S3
+    runs/          work in progress: plans, raw run output (not in git)
   cachelib/
     scripts/       CacheLib experiments (6 files, below)
-    result/        CacheLib results, with a README per file
+    result/        CacheLib results: headline/, all_traces/, single_trace/
   requirements.txt Python packages for the scripts
 ```
 
@@ -107,19 +110,19 @@ cd libcachesim/scripts
 python orchestrate.py --setup                                        # build on every node
 python orchestrate.py --launch --run default --list ../traces.tsv    # start the sweep
 python orchestrate.py --status --run default                         # progress
-python orchestrate.py --collect --run default                        # -> results_default/
-python analyze.py results_default/merged_all_nodes.csv               # per-dataset and per-workload results
+python orchestrate.py --collect --run default                        # -> ../runs/default/
+python analyze.py ../runs/default/merged_all_nodes.csv               # per-dataset and per-workload results
 ```
 
 Tuning and the tuned rerun use the same script. `--env IGNORE_OBJ_SIZE=1` ignores
 object sizes, so cache sizes are a percent of unique objects:
 
 ```bash
-python tune.py plan results_default/merged_all_nodes.csv --list ../traces.tsv --outdir tune_plan
-python orchestrate.py --launch --run tune --plan tune_plan --env IGNORE_OBJ_SIZE=1 --env CELL_TIMEOUT=36000
+python tune.py plan ../runs/default/merged_all_nodes.csv --list ../traces.tsv --outdir ../runs/tune_plan
+python orchestrate.py --launch --run tune --plan ../runs/tune_plan --env IGNORE_OBJ_SIZE=1 --env CELL_TIMEOUT=36000
 python orchestrate.py --collect --run tune
-python tune.py params "results_tune/trials_*.jsonl"                  # -> tuned_params.json
-python orchestrate.py --launch --run tuned --list tune_plan/apply_traces.tsv --ship tuned_params.json \
+python tune.py params "../runs/tune/trials_*.jsonl" --out ../runs/tuned_params.json
+python orchestrate.py --launch --run tuned --list ../runs/tune_plan/apply_traces.tsv --ship ../runs/tuned_params.json \
     --env IGNORE_OBJ_SIZE=1 --env PARAMS_FILE=/mydata/tardis/ship/tuned_params.json
 ```
 

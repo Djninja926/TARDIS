@@ -12,8 +12,8 @@ orchestrate.py - run sweeps and tuning across CloudLab nodes over SSH.
   python orchestrate.py --status --run NAME
       Rows written so far, RUNNING/DONE, free disk, last log line, per node.
   python orchestrate.py --collect --run NAME
-      Pull every node's results into results_NAME/ and merge them into
-      results_NAME/merged_all_nodes.csv.
+      Pull every node's results into ../runs/NAME/ and merge them into
+      ../runs/NAME/merged_all_nodes.csv (runs/ is not in git).
 
 Splitting a list: datasets stay together and big ones are cut into contiguous
 chunks; with --weights-from, nodes are balanced by requests (median requests
@@ -64,6 +64,9 @@ def run_paths(run):
         "work":  f"/mydata/trace_work_{run}",
         "tmux":  f"run_{run}",
     }
+
+
+RUNS = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "runs"))
 
 
 def partition(list_path, n, weights_from):
@@ -334,7 +337,7 @@ def main():
     if args.status:
         parallel(nodes, do_status, cfg, p)
     if args.collect:
-        outdir = f"results_{args.run}"
+        outdir = os.path.join(RUNS, args.run)
         os.makedirs(outdir, exist_ok=True)
         parallel(nodes, do_collect, cfg, outdir, p)
         merge_csvs(outdir)

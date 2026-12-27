@@ -1,0 +1,22 @@
+{
+ "alibabaBlock_new_100K|*|lruforgiveembcache": "lr=0.104769,ctx-speed=0.000191137,threshold=0.632179,max-forgives=5,min-access=7",
+ "alibabaBlock_new_10K|*|lruforgiveembcache": "lr=0.104769,ctx-speed=0.000191137,threshold=0.632179,max-forgives=5,min-access=7",
+ "alibabaBlock_new_1K|*|lruforgiveembcache": "lr=0.104769,ctx-speed=0.000191137,threshold=0.632179,max-forgives=5,min-access=7",
+ "alibabaBlock_new_1M|*|lruforgiveembcache": "lr=0.104769,ctx-speed=0.000191137,threshold=0.632179,max-forgives=5,min-access=7",
+ "alibabaBlock_new|*|lruforgiveembcache": "lr=0.104769,ctx-speed=0.000191137,threshold=0.632179,max-forgives=5,min-access=7",
+ "cloudphysics|*|lruforgiveembcache": "lr=0.0377057,ctx-speed=1.71543e-07,threshold=0.887317,max-forgives=4,min-access=7",
+ "metaCDN|*|lruforgiveembcache": "lr=0.153241,ctx-speed=6.05598e-07,threshold=0.381678,max-forgives=9,min-access=4",
+ "metaKV|*|lruforgiveembcache": "lr=0.178867,ctx-speed=2.0638e-07,threshold=0.408959,max-forgives=9,min-access=5",
+ "metaStorage|*|lruforgiveembcache": "lr=0.0376552,ctx-speed=2.6685e-06,threshold=0.310762,max-forgives=5,min-access=8",
+ "msr|*|lruforgiveembcache": "lr=0.0656012,ctx-speed=0.000505535,threshold=0.306669,max-forgives=10,min-access=8",
+ "tencentBlock_v2_100K|*|lruforgiveembcache": "lr=0.302813,ctx-speed=4.38783e-05,threshold=0.772176,max-forgives=9,min-access=6",
+ "tencentBlock_v2_10K|*|lruforgiveembcache": "lr=0.302813,ctx-speed=4.38783e-05,threshold=0.772176,max-forgives=9,min-access=6",
+ "tencentBlock_v2_1K|*|lruforgiveembcache": "lr=0.302813,ctx-speed=4.38783e-05,threshold=0.772176,max-forgives=9,min-access=6",
+ "tencentBlock_v2_1M|*|lruforgiveembcache": "lr=0.302813,ctx-speed=4.38783e-05,threshold=0.772176,max-forgives=9,min-access=6",
+ "tencentBlock_v2|*|lruforgiveembcache": "lr=0.302813,ctx-speed=4.38783e-05,threshold=0.772176,max-forgives=9,min-access=6",
+ "tencentPhoto|*|lruforgiveembcache": "lr=0.0864702,ctx-speed=2.63365e-07,threshold=0.43818,max-forgives=4,min-access=2",
+ "twitter_sample10|*|lruforgiveembcache": "lr=0.0469187,ctx-speed=6.1145e-05,threshold=0.445016,max-forgives=2,min-access=4",
+ "wikimedia_2019_text|*|lruforgiveembcache": "lr=0.0230947,ctx-speed=1.85972e-05,threshold=0.331481,max-forgives=10,min-access=3",
+ "wikimedia_2019_upload|*|lruforgiveembcache": "lr=0.0257909,ctx-speed=2.72709e-06,threshold=0.428801,max-forgives=10,min-access=2",
+ "wiki|*|lruforgiveembcache": "lr=0.0257909,ctx-speed=2.72709e-06,threshold=0.428801,max-forgives=10,min-access=2"
+}

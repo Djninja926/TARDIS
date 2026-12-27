@@ -1,0 +1,22 @@
+\begin{tabular}{lrrrrrr}
+\toprule
+ & \multicolumn{2}{c}{10\% footprint} & \multicolumn{2}{c}{1\% footprint} & \multicolumn{2}{c}{0.1\% footprint} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+\textbf{Workload} & \textbf{LRUForgive} & \textbf{S3FIFOForgive} & \textbf{LRUForgive} & \textbf{S3FIFOForgive} & \textbf{LRUForgive} & \textbf{S3FIFOForgive} \\
+\midrule
+Wiki Upload & $+13.65$ & $+1.19$ & $+12.13$ & $+0.58$ & $+4.86$ & $+0.05$ \\
+Wiki Text & $+10.41$ & $+0.32$ & $+10.21$ & $+0.90$ & $+2.70$ & $+0.07$ \\
+Meta KV & $+1.73$ & $+0.00$ & $+4.83$ & $+0.20$ & $+4.92$ & $+0.41$ \\
+Tencent Photo & -- & -- & $+4.56$ & $-0.15$ & $+4.77$ & $-1.20$ \\
+Tencent Block & $+1.85$ & $-0.60$ & $+2.58$ & $-0.01$ & $+1.86$ & $+0.09$ \\
+Meta CDN & $+4.08$ & $+0.75$ & $+2.71$ & $+0.49$ & $+1.68$ & $+0.15$ \\
+Alibaba Block & $+2.53$ & $-0.85$ & $+2.73$ & $+0.64$ & $+3.05$ & $+0.05$ \\
+Twitter & $-0.10$ & $-2.48$ & $+2.36$ & $-0.75$ & $-6.74$ & $+0.26$ \\
+\midrule
+Meta Storage & $+0.00$ & $+0.00$ & $-0.01$ & $+0.00$ & $+0.00$ & $+0.04$ \\
+MSR & $+5.19$ & $+0.27$ & $-1.08$ & $-10.45$ & $+0.12$ & $-0.21$ \\
+CloudPhysics & $+3.64$ & $-1.68$ & $+0.60$ & $-0.61$ & $+0.46$ & $+0.11$ \\
+FIU & $+6.30$ & $-6.50$ & $+0.35$ & $-0.65$ & -- & -- \\
+SYSTOR & $+13.88$ & $+3.56$ & $+4.08$ & $+0.92$ & $+0.73$ & $+0.16$ \\
+\bottomrule
+\end{tabular}

@@ -13,7 +13,7 @@ analyze.py - tables from the CacheLib result files (../result/).
       With several sizes per trace, also the size with the largest LRUForgive
       gap of at least 0.5 points (the "operating point", doc 18.1).
   python analyze.py alltraces CSV [--list ../../libcachesim/traces.tsv]
-      The all-traces 1-thread sweep (all_traces_t1.csv): mean relative
+      The all-traces 1-thread sweep (all_traces/all_traces_t1.csv): mean relative
       miss-ratio reduction per workload at 10% and 0.1% of the footprint,
       median over repetitions. --list maps trace names to workloads.
 

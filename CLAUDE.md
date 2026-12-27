@@ -29,12 +29,13 @@ Prefetching vs Mithril, the S3FIFOForgive redesign and CacheLib results are defe
 
 - This repo (Djninja926/tardis): sweep, tuning and analysis scripts in `libcachesim/scripts/`
   (`node_worker.sh`, `node_setup.sh`, `orchestrate.py`, `tune.py`, `analyze.py`, `common.py`),
-  committed results in `libcachesim/result/`, CacheLib scripts in `cachelib/`.
+  results in `libcachesim/result/` (`by_objects/` is current, `by_bytes/` is October), work in progress in
+  `libcachesim/runs/` (not in git; `orchestrate.py --collect` writes there), CacheLib scripts in `cachelib/`.
 - libCacheSim fork: Djninja926/libCacheSim (and Aryan470/libCacheSim), branch `embeddings`, commit 3b03032
   (Djninja926 only; Aryan470 is at 3f459ff).
   Policies live in `libCacheSim/cache/eviction/LRUForgiveEmbCache.cpp` and `S3FIFOForgiveEmbCache.cpp`.
   Cloned on the laptop next to this repo (`LDOS\libCacheSim`); nodes pull it from git.
-  ForgiveDiag is in the fork (`diag=1`); `libcachesim/diag/` here is the older Dec 9 version.
+  ForgiveDiag is in the fork (`diag=1`).
 - Experiments run on CloudLab (8 nodes reserved from Dec 21, 2026), driven by `orchestrate.py`, which clones this
   repo to `/mydata/tardis/scripts-repo` and builds the fork in `/mydata/cachesim` (binary
   `/mydata/cachesim/_build/bin/cachesim`). Only pushed changes reach the nodes. Study dir:
